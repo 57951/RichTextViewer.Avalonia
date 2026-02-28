@@ -1,0 +1,6 @@
+<Project>
+  <!-- Common build properties for all projects in the solution -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+</Project>

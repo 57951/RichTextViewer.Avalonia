@@ -1,0 +1,46 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <!-- Package identity -->
+    <PackageId>RichTextViewer.Avalonia</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Agent 57951</Authors>
+    <Product>RichTextViewer.Avalonia</Product>
+    <Description>A read-only rich text viewer control for Avalonia UI. Supports limited inline Markdown, clickable hyperlinks, multi-level quote styling, find-and-highlight, preformatted text, and custom span detectors and renderers.</Description>
+    <Copyright>Copyright © 2025 Agent 57951</Copyright>
+    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/57951/RichTextViewer.Avalonia</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/57951/RichTextViewer.Avalonia</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>avalonia;control;richtext;viewer;markdown;hyperlink</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>Initial release.</PackageReleaseNotes>
+
+    <!-- Optional: Icon -->
+    <PackageIcon>icon.png</PackageIcon>
+
+    <!-- Repository Information -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <!-- Include README in package -->
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="LICENSE" Pack="true" PackagePath="\" />
+    <!-- Optional: Include icon -->
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.*" />
+  </ItemGroup>
+</Project>

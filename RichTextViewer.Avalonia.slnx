@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RichTextViewer.Avalonia/RichTextViewer.Avalonia.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RichTextViewer.Avalonia.Tests/RichTextViewer.Avalonia.Tests.csproj" />
+  </Folder>
+  <Folder Name="/demo/">
+    <Project Path="demo/RichTextViewer.Avalonia.Demo/RichTextViewer.Avalonia.Demo.csproj" />
+  </Folder>
+</Solution>

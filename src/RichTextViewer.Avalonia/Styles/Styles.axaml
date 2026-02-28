@@ -1,0 +1,46 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <Styles.Resources>
+    <!--
+      Named brush resources for the RichTextViewer control.
+      Host applications can override any of these keys in their own ResourceDictionary
+      to customise the control's colour scheme without subclassing.
+    -->
+
+    <!-- Quote-depth foreground and left-bar colours -->
+    <SolidColorBrush x:Key="RichTextViewer.QuoteDepth1Brush" Color="#2E7D32"/>
+    <SolidColorBrush x:Key="RichTextViewer.QuoteDepth2Brush" Color="#1565C0"/>
+    <SolidColorBrush x:Key="RichTextViewer.QuoteDepth3Brush" Color="#546E7A"/>
+
+    <!-- Hyperlink foreground colour -->
+    <SolidColorBrush x:Key="RichTextViewer.HyperlinkBrush"   Color="#1976D2"/>
+
+    <!-- Find-highlight colours -->
+    <SolidColorBrush x:Key="RichTextViewer.HighlightBrush"           Color="#FFEB3B"/>
+    <SolidColorBrush x:Key="RichTextViewer.HighlightForegroundBrush" Color="#000000"/>
+  </Styles.Resources>
+
+  <!--
+    Style class applied to the left-border element on quoted lines.
+
+    Host applications can override quote-bar appearance by targeting this class
+    in their own resource dictionary or merged style file:
+
+      <Style Selector="Border.RichTextViewerQuoteBar">
+        <Setter Property="BorderThickness" Value="4,0,0,0" />
+        <Setter Property="Padding" Value="8,0,0,0" />
+      </Style>
+
+    The values declared here are fallback defaults. They are applied only when
+    no host-application style targets Border.RichTextViewerQuoteBar. The brush
+    colour is controlled separately via the RichTextViewer.QuoteDepth{N}Brush
+    resource keys (N = 1-3), which may also be overridden in the host application's
+    resource dictionary.
+  -->
+  <Style Selector="Border.RichTextViewerQuoteBar">
+    <Setter Property="BorderThickness" Value="3,0,0,0"/>
+    <Setter Property="Padding"         Value="6,0,0,0"/>
+  </Style>
+
+</Styles>

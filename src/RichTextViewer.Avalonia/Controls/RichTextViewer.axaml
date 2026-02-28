@@ -1,0 +1,27 @@
+<UserControl x:Class="RichTextViewer.Avalonia.Controls.RichTextViewer"
+             xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://RichTextViewer.Avalonia/Styles/Styles.axaml"/>
+  </UserControl.Styles>
+
+  <ScrollViewer x:Name="PART_ScrollViewer"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+    <ItemsControl x:Name="PART_Lines"
+                  HorizontalAlignment="Stretch">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel HorizontalAlignment="Stretch" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemContainerTheme>
+        <ControlTheme TargetType="ContentPresenter">
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </ControlTheme>
+      </ItemsControl.ItemContainerTheme>
+    </ItemsControl>
+  </ScrollViewer>
+
+</UserControl>
