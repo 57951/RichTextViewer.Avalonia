@@ -2,7 +2,7 @@
 
 A read-only rich text viewer control for Avalonia applications that enhances plain text with clickable hyperlinks, limited inline Markdown formatting, quote styling, and find-and-highlight — without the overhead of a full HTML or Markdown renderer.
 
-![Screenshot](https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/assets/screenshot.png)
+![Screenshot](https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/assets/screenshot.png)
 
 *The control displaying quoted text at multiple depths, inline Markdown formatting, and highlighted find matches.*
 

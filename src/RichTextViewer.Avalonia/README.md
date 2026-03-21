@@ -2,7 +2,7 @@
 
 A read-only rich text viewer control for Avalonia applications that enhances plain text with clickable hyperlinks, limited inline Markdown formatting, quote styling, and find-and-highlight — without the overhead of a full HTML or Markdown renderer.
 
-![Screenshot](https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/assets/screenshot.png)
+![Screenshot](https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/assets/screenshot.png)
 
 *The control displaying quoted text at multiple depths, inline Markdown formatting, and highlighted find matches.*
 
@@ -42,7 +42,7 @@ Add the control to a window or user control:
 </Window>
 ```
 
-The control embeds its own default styles and works without any additional setup in `App.axaml`. If you want to override the library's named brush resources (such as `RichTextViewer.QuoteDepth1Brush`), see [https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/theming.md](docs/theming.md) for the required `StyleInclude` entry.
+The control embeds its own default styles and works without any additional setup in `App.axaml`. If you want to override the library's named brush resources (such as `RichTextViewer.QuoteDepth1Brush`), see [https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/theming.md](docs/theming.md) for the required `StyleInclude` entry.
 
 Equivalent C# code-behind:
 
@@ -57,14 +57,14 @@ RichTextViewer viewer = new RichTextViewer
 
 ## Documentation
 
-- [https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/getting-started.md](docs/getting-started.md) — installation, prerequisites, and first steps.
-- [https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/configuration.md](docs/configuration.md) — all properties, defaults, and examples.
-- [https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/custom-detectors.md](docs/custom-detectors.md) — implementing and registering `ISpanDetector`.
-- [https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/custom-renderers.md](docs/custom-renderers.md) — implementing and registering `ISpanRenderer`.
-- [https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/theming.md](docs/theming.md) — overriding brush resource keys and dark-theme support.
-- [https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/find.md](docs/find.md) — find-and-highlight, debounce, and known limitations.
-- [https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/security.md](docs/security.md) — scheme allowlist, blocklist, and threat model.
-- [https://github.com/57951/RichTextViewer.Avalonia/blob/main/docs/known-limitations.md](docs/known-limitations.md) — deliberate design constraints.
+- [https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/getting-started.md](docs/getting-started.md) — installation, prerequisites, and first steps.
+- [https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/configuration.md](docs/configuration.md) — all properties, defaults, and examples.
+- [https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/custom-detectors.md](docs/custom-detectors.md) — implementing and registering `ISpanDetector`.
+- [https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/custom-renderers.md](docs/custom-renderers.md) — implementing and registering `ISpanRenderer`.
+- [https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/theming.md](docs/theming.md) — overriding brush resource keys and dark-theme support.
+- [https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/find.md](docs/find.md) — find-and-highlight, debounce, and known limitations.
+- [https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/security.md](docs/security.md) — scheme allowlist, blocklist, and threat model.
+- [https://github.com/0xe25f/RichTextViewer.Avalonia/blob/main/docs/known-limitations.md](docs/known-limitations.md) — deliberate design constraints.
 
 ## License
 

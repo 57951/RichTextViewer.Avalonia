@@ -67,7 +67,7 @@ Ni>> Depth two quote marker in a different style.
  MP> Don't get confused when someone decides they need to <shrug>
 
 
-pF>  >https://github.com/57951/RichTextViewer.Avalonia
+pF>  >https://github.com/0xe25f/RichTextViewer.Avalonia
  pF>
  pF>  De> Be mindful of that hypertext link immediately attached to the quote marker.
 
