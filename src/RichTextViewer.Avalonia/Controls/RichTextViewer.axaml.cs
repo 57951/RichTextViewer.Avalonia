@@ -1,8 +1,12 @@
 using System.Diagnostics;
 using global::Avalonia;
 using global::Avalonia.Controls;
+using global::Avalonia.Controls.Documents;
 using global::Avalonia.Controls.Primitives;
+using global::Avalonia.Input;
+using global::Avalonia.Interactivity;
 using global::Avalonia.Media;
+using global::Avalonia.Media.TextFormatting;
 using RichTextViewer.Avalonia.Model;
 using RichTextViewer.Avalonia.Parsing;
 using RichTextViewer.Avalonia.Rendering;
@@ -609,6 +613,26 @@ public partial class RichTextViewer : UserControl
   private ScrollViewer? _scrollViewer;
   private CancellationTokenSource? _findDebounceSource;
 
+  // Multi-line text selection
+  private List<(Control LineControl, SelectableTextBlock? Stb)> _lineInfos = new();
+  private SelectableTextBlock? _selectionAnchorStb;
+  private int _anchorPressCharPos;
+  private bool _isMultiLineSelecting;
+  private int _selectionMinLineIdx;
+  private int _selectionMaxLineIdx;
+  private int _selectionCurrentLineIdx;
+  private int _selectionCurrentCharPos;
+  private EventHandler<PointerPressedEventArgs>? _containerPointerPressedHandler;
+  private EventHandler<PointerEventArgs>? _containerPointerMovedHandler;
+  private EventHandler<PointerReleasedEventArgs>? _containerPointerReleasedHandler;
+  private EventHandler<KeyEventArgs>? _keyDownTunnelHandler;
+  private Window? _hostWindow;
+
+  // Auto-scroll during drag
+  private DispatcherTimer? _autoScrollTimer;
+  private PointerEventArgs? _lastPointerArgs;
+  private double _autoScrollDelta;
+
   // ---------------------------------------------------------------------------
   // Constructor
   // ---------------------------------------------------------------------------
@@ -647,6 +671,14 @@ public partial class RichTextViewer : UserControl
     RenderDocument();
     // Discard any debounce queued before attachment; render above is current.
     CancelFindDebounce();
+    AttachMultiLineSelectionHandlers();
+
+    _hostWindow = TopLevel.GetTopLevel(this) as Window;
+    if (_hostWindow is not null)
+    {
+      _hostWindow.Activated   += OnWindowActivated;
+      _hostWindow.Deactivated += OnWindowDeactivated;
+    }
 
     if (_pendingScrollToTop)
     {
@@ -717,8 +749,20 @@ public partial class RichTextViewer : UserControl
   protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
   {
     CancelFindDebounce();
+    DetachMultiLineSelectionHandlers();
+
+    if (_hostWindow is not null)
+    {
+      _hostWindow.Activated   -= OnWindowActivated;
+      _hostWindow.Deactivated -= OnWindowDeactivated;
+      _hostWindow = null;
+    }
+
     base.OnDetachedFromVisualTree(e);
 
+    _lineInfos.Clear();
+    _selectionAnchorStb = null;
+    _isMultiLineSelecting = false;
     _scrollViewer = null;
     _linesControl = null;
   }
@@ -876,6 +920,24 @@ public partial class RichTextViewer : UserControl
     };
 
     List<Control> lines = new List<Control>(DocumentRenderer.RenderLines(document, renderOptions));
+
+    _lineInfos.Clear();
+    foreach (Control control in lines)
+    {
+      SelectableTextBlock? stb = control as SelectableTextBlock
+        ?? (control as Border)?.Child as SelectableTextBlock;
+      _lineInfos.Add((control, stb));
+    }
+
+    foreach ((Control _, SelectableTextBlock? stb) in _lineInfos)
+    {
+      if (stb is not null)
+        AttachCustomContextMenu(stb);
+    }
+
+    _selectionAnchorStb = null;
+    _isMultiLineSelecting = false;
+
     _linesControl.ItemsSource = lines;
   }
 
@@ -926,5 +988,709 @@ public partial class RichTextViewer : UserControl
     if (this.TryFindResource(key, ActualThemeVariant, out object? value) && value is IBrush brush)
       return brush;
     return fallback;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Multi-line text selection
+  // ---------------------------------------------------------------------------
+
+  /// <summary>
+  /// Attaches the pointer and keyboard handlers that implement cross-line text selection.
+  /// Called once from <see cref="OnAttachedToVisualTree"/>.
+  /// </summary>
+  private void AttachMultiLineSelectionHandlers()
+  {
+    if (_linesControl is null)
+      return;
+
+    _containerPointerPressedHandler  = (_, e) => OnContainerPointerPressed(e);
+    _containerPointerMovedHandler    = (_, e) => OnContainerPointerMoved(e);
+    _containerPointerReleasedHandler = (_, e) => OnContainerPointerReleased(e);
+
+    _linesControl.AddHandler(
+      InputElement.PointerPressedEvent,
+      _containerPointerPressedHandler,
+      handledEventsToo: true);
+
+    _linesControl.AddHandler(
+      InputElement.PointerMovedEvent,
+      _containerPointerMovedHandler,
+      handledEventsToo: true);
+
+    _linesControl.AddHandler(
+      InputElement.PointerReleasedEvent,
+      _containerPointerReleasedHandler,
+      handledEventsToo: true);
+
+    _keyDownTunnelHandler = (_, e) => OnKeyDownTunnel(e);
+    this.AddHandler(InputElement.KeyDownEvent, _keyDownTunnelHandler, RoutingStrategies.Tunnel);
+  }
+
+  /// <summary>
+  /// Removes the handlers attached by <see cref="AttachMultiLineSelectionHandlers"/>.
+  /// Called from <see cref="OnDetachedFromVisualTree"/> before nulling <c>_linesControl</c>.
+  /// </summary>
+  private void DetachMultiLineSelectionHandlers()
+  {
+    StopAutoScroll();
+
+    if (_linesControl is not null)
+    {
+      if (_containerPointerPressedHandler is not null)
+        _linesControl.RemoveHandler(InputElement.PointerPressedEvent, _containerPointerPressedHandler);
+      if (_containerPointerMovedHandler is not null)
+        _linesControl.RemoveHandler(InputElement.PointerMovedEvent, _containerPointerMovedHandler);
+      if (_containerPointerReleasedHandler is not null)
+        _linesControl.RemoveHandler(InputElement.PointerReleasedEvent, _containerPointerReleasedHandler);
+    }
+
+    if (_keyDownTunnelHandler is not null)
+      this.RemoveHandler(InputElement.KeyDownEvent, _keyDownTunnelHandler);
+
+    _containerPointerPressedHandler  = null;
+    _containerPointerMovedHandler    = null;
+    _containerPointerReleasedHandler = null;
+    _keyDownTunnelHandler            = null;
+  }
+
+  /// <summary>
+  /// Records the <see cref="SelectableTextBlock"/> under the pointer as the selection anchor
+  /// and clears any cross-line selection from a previous drag.
+  /// </summary>
+  private void OnContainerPointerPressed(PointerPressedEventArgs e)
+  {
+    if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed)
+      return;
+
+    _selectionAnchorStb = FindStbAtPoint(e.GetPosition(this));
+    // Read SelectionStart from the STB directly: the native press handler has already
+    // applied its trailing-edge adjustment, so this matches the STB's own anchor position
+    // exactly. Using HitTestChar here would produce an off-by-one discrepancy.
+    _anchorPressCharPos = _selectionAnchorStb?.SelectionStart ?? 0;
+    _isMultiLineSelecting = false;
+    ClearNonAnchorSelections();
+  }
+
+  /// <summary>
+  /// Extends the visual selection across lines as the pointer moves while the left
+  /// button is held. Called via a bubble handler on <c>_linesControl</c>, so it
+  /// receives events even though the anchor <see cref="SelectableTextBlock"/> holds
+  /// pointer capture.
+  /// </summary>
+  private void OnContainerPointerMoved(PointerEventArgs e)
+  {
+    if (_selectionAnchorStb is null)
+      return;
+
+    if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed)
+      return;
+
+    _lastPointerArgs = e;
+
+    int anchorLineIdx  = FindAnchorLineIndex();
+    if (anchorLineIdx < 0)
+      return;
+
+    // FindLineIndexAtPoint now clamps to the nearest edge line rather than
+    // returning -1, so currentLineIdx is always a valid index.
+    int currentLineIdx = FindLineIndexAtPoint(e.GetPosition(this));
+
+    if (currentLineIdx == anchorLineIdx)
+    {
+      // Cursor has returned to the anchor line. Collapse the selection down to
+      // the anchor using UpdateCrossLineSelections so _selectionCurrentLineIdx
+      // stays in sync and the anchor's own native highlight is preserved.
+      if (_isMultiLineSelecting)
+      {
+        UpdateCrossLineSelections(anchorLineIdx, anchorLineIdx, e);
+        _isMultiLineSelecting = false;
+      }
+      StopAutoScroll();
+      return;
+    }
+
+    // Guard against accidental vertical wander when dragging horizontally.
+    // The native SelectableTextBlock Y-clamps the hit-test when the pointer
+    // is just outside the control's bounds, producing the correct single-line
+    // backward or forward selection on its own. Only commit to multi-line mode
+    // once the cursor has clearly moved beyond the anchor line by a small fixed
+    // margin; until then leave the native handling undisturbed.
+    // Bug 1 fix: use a small fixed pixel constant instead of half the line
+    // height, which previously created a dead zone inside the adjacent line.
+    const double HysteresisMarginDips = 4.0;
+    Control anchorControl  = _lineInfos[anchorLineIdx].LineControl;
+    Point?  anchorOrigin   = anchorControl.TranslatePoint(new Point(0, 0), this);
+    if (anchorOrigin is not null)
+    {
+      double cursorY        = e.GetPosition(this).Y;
+      double extendedTop    = anchorOrigin.Value.Y - HysteresisMarginDips;
+      double extendedBottom = anchorOrigin.Value.Y + anchorControl.Bounds.Height + HysteresisMarginDips;
+
+      if (cursorY >= extendedTop && cursorY <= extendedBottom)
+      {
+        // Cursor is only marginally outside the anchor line — stay single-line.
+        if (_isMultiLineSelecting)
+        {
+          UpdateCrossLineSelections(anchorLineIdx, anchorLineIdx, e);
+          _isMultiLineSelecting = false;
+        }
+        StopAutoScroll();
+        return;
+      }
+    }
+
+    bool wasMultiLine = _isMultiLineSelecting;
+    _isMultiLineSelecting = true;
+    UpdateCrossLineSelections(anchorLineIdx, currentLineIdx, e);
+
+    // On the first tick into multi-line mode the anchor STB still holds pointer capture
+    // and may apply a deferred internal property-change that overrides our SelectionStart.
+    // Post a low-priority reapply so it fires after any queued STB work settles.
+    if (!wasMultiLine)
+      Dispatcher.UIThread.Post(
+        () => { if (_isMultiLineSelecting) ReapplyMultiLineSelectionVisuals(); },
+        DispatcherPriority.Input);
+
+    // Auto-scroll when cursor approaches the top or bottom of the viewport.
+    UpdateAutoScroll(e);
+  }
+
+  /// <summary>
+  /// Stops the auto-scroll timer and clears the pending pointer position when the
+  /// left button is released.
+  /// </summary>
+  private void OnContainerPointerReleased(PointerReleasedEventArgs e)
+  {
+    _lastPointerArgs = null;
+    StopAutoScroll();
+  }
+
+  /// <summary>
+  /// Intercepts Ctrl+C in the tunnel phase and copies the full multi-line selection
+  /// to the clipboard, preserving blank lines. When only a single line is selected
+  /// the event is not handled, allowing <see cref="SelectableTextBlock"/>'s native
+  /// copy handler to run instead.
+  /// </summary>
+  private void OnKeyDownTunnel(KeyEventArgs e)
+  {
+    if (!_isMultiLineSelecting)
+      return;
+
+    // Escape clears the entire multi-line selection.
+    if (e.Key == Key.Escape)
+    {
+      ClearAllSelections();
+      _isMultiLineSelecting = false;
+      _selectionAnchorStb   = null;
+      e.Handled = true;
+      return;
+    }
+
+    bool isCopy = e.Key == Key.C
+      && e.KeyModifiers.HasFlag(KeyModifiers.Control)
+      && !e.KeyModifiers.HasFlag(KeyModifiers.Alt)
+      && !e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+    if (!isCopy)
+      return;
+
+    string joined = BuildMultiLineSelectionText();
+    TopLevel? topLevel = TopLevel.GetTopLevel(this);
+    if (topLevel?.Clipboard is not null)
+      _ = topLevel.Clipboard.SetTextAsync(joined);
+
+    e.Handled = true;
+  }
+
+  /// <summary>
+  /// Builds the combined selected text from all lines in the current cross-line
+  /// selection range, joining them with newline characters. Blank lines where no
+  /// <see cref="SelectableTextBlock"/> exists contribute an empty entry.
+  /// </summary>
+  private string BuildMultiLineSelectionText()
+  {
+    int anchorIdx = FindAnchorLineIndex();
+    if (anchorIdx < 0)
+      return string.Empty;
+
+    bool draggingDown = _selectionCurrentLineIdx > anchorIdx;
+    List<string> parts = new List<string>();
+
+    for (int i = _selectionMinLineIdx; i <= _selectionMaxLineIdx; i++)
+    {
+      SelectableTextBlock? stb = _lineInfos[i].Stb;
+      if (stb is null)
+      {
+        parts.Add(string.Empty);
+        continue;
+      }
+
+      string fullText = GetFullStbText(stb);
+
+      if (ReferenceEquals(stb, _selectionAnchorStb))
+      {
+        int pressPos = Math.Min(_anchorPressCharPos, fullText.Length);
+        parts.Add(draggingDown
+          ? fullText.Substring(pressPos)
+          : fullText.Substring(0, pressPos));
+      }
+      else if (i == _selectionCurrentLineIdx)
+      {
+        int curPos = Math.Min(_selectionCurrentCharPos, fullText.Length);
+        parts.Add(draggingDown
+          ? fullText.Substring(0, curPos)
+          : fullText.Substring(curPos));
+      }
+      else
+      {
+        parts.Add(fullText);
+      }
+    }
+
+    return string.Join("\n", parts);
+  }
+
+  /// <summary>
+  /// Replaces the default <see cref="SelectableTextBlock"/> context menu with a
+  /// custom one whose "Copy" item is aware of cross-line selection.
+  /// </summary>
+  /// <remarks>
+  /// The selected text is snapped when the menu opens (before focus changes
+  /// that follow can alter the visual selection state), so the Copy action
+  /// always reflects the selection the user made.
+  /// </remarks>
+  private void AttachCustomContextMenu(SelectableTextBlock stb)
+  {
+    ContextMenu menu     = new ContextMenu();
+    MenuItem    copyItem = new MenuItem { Header = "Copy" };
+
+    // Text pre-captured at menu-open time, before focus leaves the STBs.
+    string? snappedText = null;
+
+    menu.Opening += (_, _) =>
+    {
+      // Capture the selection text before the ContextMenu takes focus, which
+      // may clear or dim the native STB selection visuals.
+      snappedText = _isMultiLineSelecting
+        ? BuildMultiLineSelectionText()
+        : GetSelectedText(stb);
+
+      // Re-apply programmatic highlights so the selection remains visible
+      // whilst the context menu is open. Post instead of calling directly so
+      // the reapply runs after the context menu has taken focus and the anchor
+      // STB's focus-loss handler has already cleared its visual selection.
+      if (_isMultiLineSelecting)
+        Dispatcher.UIThread.Post(ReapplyMultiLineSelectionVisuals, DispatcherPriority.Input);
+    };
+
+    menu.Closed += (_, _) =>
+    {
+      // Restore highlights when the menu is dismissed without clicking Copy.
+      if (_isMultiLineSelecting)
+        ReapplyMultiLineSelectionVisuals();
+    };
+
+    copyItem.Click += (_, _) =>
+    {
+      string text = snappedText ?? string.Empty;
+
+      TopLevel? topLevel = TopLevel.GetTopLevel(this);
+      if (topLevel?.Clipboard is not null)
+        _ = topLevel.Clipboard.SetTextAsync(text);
+    };
+
+    menu.Items.Add(copyItem);
+    stb.ContextMenu = menu;
+  }
+
+  /// <summary>
+  /// Programmatically sets <see cref="SelectableTextBlock.SelectionStart"/> and
+  /// <see cref="SelectableTextBlock.SelectionEnd"/> on every line to reflect the
+  /// current cross-line drag extent, and records the current end position so that
+  /// <see cref="BuildMultiLineSelectionText"/> can reconstruct selected text even
+  /// after native STB events have altered the visual selection state.
+  /// </summary>
+  private void UpdateCrossLineSelections(int anchorIdx, int currentIdx, PointerEventArgs e)
+  {
+    int minIdx = Math.Min(anchorIdx, currentIdx);
+    int maxIdx = Math.Max(anchorIdx, currentIdx);
+    bool draggingDown = currentIdx > anchorIdx;
+
+    _selectionMinLineIdx     = minIdx;
+    _selectionMaxLineIdx     = maxIdx;
+    _selectionCurrentLineIdx = currentIdx;
+
+    // Pre-compute the hit character for the current (end) line once so it is
+    // used consistently in the loop below and stored for later text extraction.
+    SelectableTextBlock? currentStb = _lineInfos[currentIdx].Stb;
+    int currentHitChar = currentStb is not null ? HitTestChar(currentStb, e) : 0;
+    _selectionCurrentCharPos = currentHitChar;
+
+    for (int i = 0; i < _lineInfos.Count; i++)
+    {
+      SelectableTextBlock? stb = _lineInfos[i].Stb;
+      if (stb is null)
+        continue;
+
+      if (i < minIdx || i > maxIdx)
+      {
+        stb.SelectionStart = 0;
+        stb.SelectionEnd   = 0;
+        continue;
+      }
+
+      if (ReferenceEquals(stb, _selectionAnchorStb))
+      {
+        // Avalonia's native HitTestPoint clamps to the X position when the pointer Y
+        // is outside the control's bounds. This corrupts the anchor selection end to
+        // match the current X rather than the true line extent. We take explicit
+        // control of the anchor line's selection to fix that.
+        int clampedPressPos = Math.Min(_anchorPressCharPos, GetStbTextLength(stb));
+        if (draggingDown)
+        {
+          stb.SelectionStart = clampedPressPos;
+          stb.SelectionEnd   = GetStbTextLength(stb);
+        }
+        else
+        {
+          stb.SelectionStart = 0;
+          stb.SelectionEnd   = clampedPressPos;
+        }
+        continue;
+      }
+
+      if (i == currentIdx)
+      {
+        if (draggingDown)
+        {
+          stb.SelectionStart = 0;
+          stb.SelectionEnd   = currentHitChar;
+        }
+        else
+        {
+          stb.SelectionStart = currentHitChar;
+          stb.SelectionEnd   = GetStbTextLength(stb);
+        }
+        continue;
+      }
+
+      // Line is fully inside the selected range.
+      stb.SelectionStart = 0;
+      stb.SelectionEnd   = GetStbTextLength(stb);
+    }
+  }
+
+  /// <summary>
+  /// Clears the programmatic selection on every <see cref="SelectableTextBlock"/> that
+  /// is not the current anchor.
+  /// </summary>
+  private void ClearNonAnchorSelections()
+  {
+    foreach ((Control _, SelectableTextBlock? stb) in _lineInfos)
+    {
+      if (stb is null || ReferenceEquals(stb, _selectionAnchorStb))
+        continue;
+
+      stb.SelectionStart = 0;
+      stb.SelectionEnd   = 0;
+    }
+  }
+
+  /// <summary>
+  /// Clears the programmatic selection on every <see cref="SelectableTextBlock"/>,
+  /// including the anchor line. Used when discarding a multi-line selection entirely
+  /// (e.g. via the Escape key).
+  /// </summary>
+  private void ClearAllSelections()
+  {
+    foreach ((Control _, SelectableTextBlock? stb) in _lineInfos)
+    {
+      if (stb is null)
+        continue;
+
+      stb.SelectionStart = 0;
+      stb.SelectionEnd   = 0;
+    }
+  }
+
+  /// <summary>
+  /// Returns the index of <see cref="_selectionAnchorStb"/> in <see cref="_lineInfos"/>,
+  /// or <c>-1</c> if not found (e.g. after a re-render invalidated the list).
+  /// </summary>
+  private int FindAnchorLineIndex()
+  {
+    for (int i = 0; i < _lineInfos.Count; i++)
+    {
+      if (ReferenceEquals(_lineInfos[i].Stb, _selectionAnchorStb))
+        return i;
+    }
+    return -1;
+  }
+
+  /// <summary>
+  /// Finds which line in <see cref="_lineInfos"/> contains <paramref name="posInViewer"/>.
+  /// When the pointer is above the first line the method returns <c>0</c>; when below the
+  /// last line it returns <c>_lineInfos.Count - 1</c>. This means the selection always
+  /// reaches the document edges during a fast drag or when the cursor overshoots.
+  /// </summary>
+  private int FindLineIndexAtPoint(Point posInViewer)
+  {
+    if (_lineInfos.Count == 0)
+      return -1;
+
+    for (int i = 0; i < _lineInfos.Count; i++)
+    {
+      Control lineControl = _lineInfos[i].LineControl;
+      Point? origin = lineControl.TranslatePoint(new Point(0, 0), this);
+      if (origin is null)
+        continue;
+
+      Rect rect = new Rect(origin.Value, lineControl.Bounds.Size);
+      if (rect.Contains(posInViewer))
+        return i;
+    }
+
+    // Cursor is outside all line bounds — clamp to the nearest edge so the
+    // selection can always reach the first or last line during a drag.
+    // Determine which edge by comparing the cursor Y to the midpoint of the
+    // document content (first-line top vs last-line bottom).
+    Control firstControl = _lineInfos[0].LineControl;
+    Point?  firstOrigin  = firstControl.TranslatePoint(new Point(0, 0), this);
+    if (firstOrigin is not null && posInViewer.Y < firstOrigin.Value.Y)
+      return 0;
+
+    return _lineInfos.Count - 1;
+  }
+
+  /// <summary>
+  /// Returns the <see cref="SelectableTextBlock"/> at <paramref name="posInViewer"/>,
+  /// or <see langword="null"/> if the pointer is not over any line.
+  /// </summary>
+  private SelectableTextBlock? FindStbAtPoint(Point posInViewer)
+  {
+    for (int i = 0; i < _lineInfos.Count; i++)
+    {
+      Control lineControl = _lineInfos[i].LineControl;
+      Point? origin = lineControl.TranslatePoint(new Point(0, 0), this);
+      if (origin is null)
+        continue;
+
+      Rect rect = new Rect(origin.Value, lineControl.Bounds.Size);
+      if (rect.Contains(posInViewer))
+        return _lineInfos[i].Stb;
+    }
+    return null;
+  }
+
+  /// <summary>
+  /// Hit-tests a pointer event against <paramref name="stb"/>'s text layout and
+  /// returns the character index under the pointer, or <c>0</c> if the layout is
+  /// not yet available.
+  /// </summary>
+  private static int HitTestChar(SelectableTextBlock stb, PointerEventArgs e)
+  {
+    TextLayout? layout = stb.TextLayout;
+    if (layout is null)
+      return 0;
+
+    return layout.HitTestPoint(e.GetPosition(stb)).TextPosition;
+  }
+
+  /// <summary>
+  /// Returns the total character length of all <see cref="Run"/> inlines in
+  /// <paramref name="stb"/>.
+  /// </summary>
+  private static int GetStbTextLength(SelectableTextBlock stb) =>
+    stb.Inlines?.OfType<Run>().Sum(r => r.Text?.Length ?? 0) ?? 0;
+
+  /// <summary>
+  /// Concatenates all <see cref="Run"/> inline text in <paramref name="stb"/> into a
+  /// single string. Used when reconstructing the selected text from tracked state
+  /// rather than from <see cref="SelectableTextBlock.SelectionStart"/> and
+  /// <see cref="SelectableTextBlock.SelectionEnd"/>, which native events may have altered.
+  /// </summary>
+  private static string GetFullStbText(SelectableTextBlock stb) =>
+    string.Concat((stb.Inlines ?? []).OfType<Run>().Select(r => r.Text ?? string.Empty));
+
+  /// <summary>
+  /// Re-applies the programmatic selection highlights on all lines in the current
+  /// multi-line selection range. Called when the host window regains focus after the
+  /// native <see cref="SelectableTextBlock"/> focus-loss handling has cleared the
+  /// visual selection on non-focused lines.
+  /// </summary>
+  private void ReapplyMultiLineSelectionVisuals()
+  {
+    int anchorIdx = FindAnchorLineIndex();
+    if (anchorIdx < 0)
+      return;
+
+    bool draggingDown = _selectionCurrentLineIdx > anchorIdx;
+
+    for (int i = _selectionMinLineIdx; i <= _selectionMaxLineIdx; i++)
+    {
+      SelectableTextBlock? stb = _lineInfos[i].Stb;
+      if (stb is null)
+        continue;
+
+      if (ReferenceEquals(stb, _selectionAnchorStb))
+      {
+        int pressPos = Math.Min(_anchorPressCharPos, GetStbTextLength(stb));
+        stb.SelectionStart = draggingDown ? pressPos : 0;
+        stb.SelectionEnd   = draggingDown ? GetStbTextLength(stb) : pressPos;
+      }
+      else if (i == _selectionCurrentLineIdx)
+      {
+        int curPos = Math.Min(_selectionCurrentCharPos, GetStbTextLength(stb));
+        stb.SelectionStart = draggingDown ? 0 : curPos;
+        stb.SelectionEnd   = draggingDown ? curPos : GetStbTextLength(stb);
+      }
+      else
+      {
+        stb.SelectionStart = 0;
+        stb.SelectionEnd   = GetStbTextLength(stb);
+      }
+    }
+  }
+
+  /// <summary>
+  /// Handles the host window's <c>Activated</c> event to restore
+  /// the multi-line selection visual state after focus is returned to the
+  /// application. The native <see cref="SelectableTextBlock"/> clears its visual
+  /// selection when it loses focus; this handler re-applies the programmatic
+  /// highlights held in the tracked selection fields.
+  /// </summary>
+  private void OnWindowActivated(object? sender, EventArgs e)
+  {
+    if (_isMultiLineSelecting)
+      ReapplyMultiLineSelectionVisuals();
+  }
+
+  /// <summary>
+  /// Handles the host window's <c>Deactivated</c> event to freeze the multi-line
+  /// selection highlight while the window is inactive. The native
+  /// <see cref="SelectableTextBlock"/> clears its visual selection when its parent
+  /// window loses activation; posting a reapply ensures the highlight is restored
+  /// after the STB's focus-loss handler runs.
+  /// </summary>
+  private void OnWindowDeactivated(object? sender, EventArgs e)
+  {
+    if (_isMultiLineSelecting)
+      Dispatcher.UIThread.Post(ReapplyMultiLineSelectionVisuals, DispatcherPriority.Input);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Auto-scroll helpers
+  // ---------------------------------------------------------------------------
+
+  /// <summary>
+  /// Threshold in device-independent pixels from the top or bottom edge of the
+  /// scroll viewport within which auto-scrolling is activated during a drag.
+  /// </summary>
+  private const double AutoScrollZoneDips = 30.0;
+
+  /// <summary>
+  /// Examines whether the pointer is inside the auto-scroll zone at the top or
+  /// bottom of the <see cref="ScrollViewer"/> and starts or stops the timer
+  /// accordingly.
+  /// </summary>
+  private void UpdateAutoScroll(PointerEventArgs e)
+  {
+    if (_scrollViewer is null)
+      return;
+
+    Point posInScrollViewer = e.GetPosition(_scrollViewer);
+    double viewportHeight   = _scrollViewer.Viewport.Height;
+
+    if (posInScrollViewer.Y < AutoScrollZoneDips)
+    {
+      // Scroll up — delta proportional to how far into the zone the cursor is.
+      double fraction = 1.0 - (posInScrollViewer.Y / AutoScrollZoneDips);
+      _autoScrollDelta = -Math.Ceiling(fraction * 20.0);
+      StartAutoScroll();
+    }
+    else if (posInScrollViewer.Y > viewportHeight - AutoScrollZoneDips)
+    {
+      // Scroll down.
+      double fraction = 1.0 - ((viewportHeight - posInScrollViewer.Y) / AutoScrollZoneDips);
+      _autoScrollDelta = Math.Ceiling(fraction * 20.0);
+      StartAutoScroll();
+    }
+    else
+    {
+      StopAutoScroll();
+    }
+  }
+
+  private void StartAutoScroll()
+  {
+    if (_autoScrollTimer is not null)
+      return; // Already running; direction/delta updated by caller.
+
+    _autoScrollTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Input, OnAutoScrollTick);
+    _autoScrollTimer.Start();
+  }
+
+  private void StopAutoScroll()
+  {
+    if (_autoScrollTimer is null)
+      return;
+
+    _autoScrollTimer.Stop();
+    _autoScrollTimer = null;
+    _autoScrollDelta = 0;
+  }
+
+  /// <summary>
+  /// Fires every ~33 ms while auto-scroll is active. Advances the
+  /// <see cref="ScrollViewer"/> offset and re-evaluates the selection endpoint
+  /// against the last known pointer position.
+  /// </summary>
+  private void OnAutoScrollTick(object? sender, EventArgs e)
+  {
+    if (_scrollViewer is null || _lastPointerArgs is null || _selectionAnchorStb is null)
+    {
+      StopAutoScroll();
+      return;
+    }
+
+    // Advance scroll.
+    Vector offset = _scrollViewer.Offset;
+    _scrollViewer.Offset = new Vector(offset.X, Math.Max(0, offset.Y + _autoScrollDelta));
+
+    // Re-evaluate selection with the cached pointer args now that the scroll
+    // position has changed (line positions relative to the viewer have shifted).
+    int anchorLineIdx = FindAnchorLineIndex();
+    if (anchorLineIdx < 0)
+    {
+      StopAutoScroll();
+      return;
+    }
+
+    int currentLineIdx = FindLineIndexAtPoint(_lastPointerArgs.GetPosition(this));
+    if (currentLineIdx != anchorLineIdx)
+      UpdateCrossLineSelections(anchorLineIdx, currentLineIdx, _lastPointerArgs);
+  }
+
+  /// <summary>
+  /// Extracts the selected text from <paramref name="stb"/> by reading
+  /// <see cref="SelectableTextBlock.SelectionStart"/>,
+  /// <see cref="SelectableTextBlock.SelectionEnd"/>, and the concatenated
+  /// <see cref="Run"/> inline text.
+  /// </summary>
+  private static string GetSelectedText(SelectableTextBlock stb)
+  {
+    int start = Math.Min(stb.SelectionStart, stb.SelectionEnd);
+    int end   = Math.Max(stb.SelectionStart, stb.SelectionEnd);
+    if (start == end)
+      return string.Empty;
+
+    string fullText = string.Concat(
+      (stb.Inlines ?? []).OfType<Run>().Select(r => r.Text ?? string.Empty));
+
+    end = Math.Min(end, fullText.Length);
+    if (start >= end)
+      return string.Empty;
+
+    return fullText.Substring(start, end - start);
   }
 }

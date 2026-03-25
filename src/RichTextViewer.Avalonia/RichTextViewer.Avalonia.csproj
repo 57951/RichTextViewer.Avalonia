@@ -9,7 +9,7 @@
 
     <!-- Package identity -->
     <PackageId>RichTextViewer.Avalonia</PackageId>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <Authors>Agent 57951</Authors>
     <Product>RichTextViewer.Avalonia</Product>
     <Description>A read-only rich text viewer control for Avalonia UI. Supports limited inline Markdown, clickable hyperlinks, multi-level quote styling, find-and-highlight, preformatted text, and custom span detectors and renderers.</Description>
