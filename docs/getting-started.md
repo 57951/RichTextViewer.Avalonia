@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - **.NET 10** — the library targets `net10.0`; your consuming application must do the same or later.
-- **Avalonia 11.x** — the library references `Avalonia` at `Version="11.*"`; any Avalonia 11 release is compatible.
+- **Avalonia 12.x** — the library references `Avalonia` at `Version="12.0.0"`. If you are on Avalonia 11.x, use the **1.x** line of this package.
 - No other runtime dependencies are required.
 
 ---

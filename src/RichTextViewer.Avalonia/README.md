@@ -6,6 +6,15 @@ A read-only rich text viewer control for Avalonia applications that enhances pla
 
 *The control displaying quoted text at multiple depths, inline Markdown formatting, and highlighted find matches.*
 
+## Avalonia Version Compatibility
+
+| Package version | Avalonia target |
+|---|---|
+| **2.x** (current) | **Avalonia 12.x** |
+| 1.x | Avalonia 11.x |
+
+Version 2.0.0 is a breaking dependency bump: it targets Avalonia 12.0.0 and fixes `System.MissingMethodException` on clipboard operations (`Ctrl+C` / context-menu Copy) caused by `IClipboard.SetTextAsync` moving to `ClipboardExtensions` in Avalonia 12. If you are still on Avalonia 11.x, continue using the **1.x** line.
+
 ## Features
 
 - **Inline Markdown detection** — bold (`**text**`), italic (`*text*` / `_text_`), bold-italic (`***text***`), strikethrough (`~~text~~`), and inline code (`` `code` ``).

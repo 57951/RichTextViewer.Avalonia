@@ -4,6 +4,7 @@ using global::Avalonia.Controls;
 using global::Avalonia.Controls.Documents;
 using global::Avalonia.Controls.Primitives;
 using global::Avalonia.Input;
+using global::Avalonia.Input.Platform;
 using global::Avalonia.Interactivity;
 using global::Avalonia.Media;
 using global::Avalonia.Media.TextFormatting;

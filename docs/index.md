@@ -1,6 +1,6 @@
 # RichTextViewer.Avalonia Documentation
 
-`RichTextViewer.Avalonia` is a read-only rich text viewer control for Avalonia 11.x applications targeting .NET 10. It transforms plain text into a formatted display with clickable hyperlinks, inline Markdown styling, multi-level quote colouring, and find-and-highlight — all as a drop-in replacement for a read-only `TextBox`.
+`RichTextViewer.Avalonia` is a read-only rich text viewer control for Avalonia 12.x applications targeting .NET 10. It transforms plain text into a formatted display with clickable hyperlinks, inline Markdown styling, multi-level quote colouring, and find-and-highlight — all as a drop-in replacement for a read-only `TextBox`.
 
 ## Topics
 

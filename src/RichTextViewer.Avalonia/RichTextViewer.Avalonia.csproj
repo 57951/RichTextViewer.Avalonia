@@ -9,7 +9,7 @@
 
     <!-- Package identity -->
     <PackageId>RichTextViewer.Avalonia</PackageId>
-    <Version>1.1.0</Version>
+    <Version>2.0.0</Version>
     <Authors>Agent 57951</Authors>
     <Product>RichTextViewer.Avalonia</Product>
     <Description>A read-only rich text viewer control for Avalonia UI. Supports limited inline Markdown, clickable hyperlinks, multi-level quote styling, find-and-highlight, preformatted text, and custom span detectors and renderers.</Description>
@@ -20,7 +20,13 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>avalonia;control;richtext;viewer;markdown;hyperlink</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageReleaseNotes>Initial release.</PackageReleaseNotes>
+    <PackageReleaseNotes>v2.0.0 — Avalonia 12 compatibility release.
+
+- Retargeted to Avalonia 12.0.0.
+- Fixed System.MissingMethodException on clipboard copy (Ctrl+C / context-menu Copy): IClipboard.SetTextAsync was removed from the interface in Avalonia 12; calls now route through ClipboardExtensions.SetTextAsync (Avalonia.Input.Platform) as required by Avalonia 12.
+- No public API surface changes.
+
+Avalonia 11.x: continue using RichTextViewer.Avalonia 1.x.</PackageReleaseNotes>
 
     <!-- Optional: Icon -->
     <PackageIcon>icon.png</PackageIcon>
@@ -41,6 +47,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="11.*" />
+    <PackageReference Include="Avalonia" Version="12.0.0" />
   </ItemGroup>
 </Project>

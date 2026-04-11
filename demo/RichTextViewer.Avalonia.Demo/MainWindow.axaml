@@ -42,7 +42,7 @@
              Margin="8,0,8,4"
              FontFamily="Courier New, Courier, monospace"
              ScrollViewer.VerticalScrollBarVisibility="Auto"
-             Watermark="Paste or type text here…" />
+             PlaceholderText="Paste or type text here…" />
 
     <rtv:RichTextViewer x:Name="Viewer"
                         Margin="8,0,8,8"
